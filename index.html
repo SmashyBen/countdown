@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Seconds countdown</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c0c);--ink:light-dark(#0c0c0c,#fff)}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);display:grid;place-items:center;overflow:hidden}
+#count{font:800 min(20vw,60vh)/1 "Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* At zero the page turns to night and the fireworks play behind the number */
+:root.done{color-scheme:dark;--bg:#05060f;--ink:#fff}
+#sky{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#count{position:relative}
+#last{position:relative;display:inline-block}
+/* Invisible button: covers the last digit, no visual change on hover, click or focus */
+#copy{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;background:none;opacity:0;outline:0;appearance:none;cursor:default;-webkit-tap-highlight-color:transparent}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div id="count"><span id="rest"></span><span id="last"><span id="digit"></span><button id="copy" type="button" aria-label="Copy the number"></button></span></div>
+<script>
+{
+  // 5pm UK time (GMT in January) on Friday 22 January 2027
+  const target = Date.UTC(2027, 0, 22, 17, 0, 0);
+  const $ = id => document.getElementById(id);
+  let shown = '';
+
+  function show() {
+    const ms = Math.max(0, target - Date.now());
+    shown = String(Math.ceil(ms / 1000));
+    $('rest').textContent = shown.slice(0, -1);
+    $('digit').textContent = shown.slice(-1);
+    return ms;
+  }
+
+  function tick() {
+    const ms = show();
+    // Wake just after the next whole second, so it never drifts
+    if (ms > 0) setTimeout(tick, (ms % 1000 || 1000) + 5);
+    else fireworks();
+  }
+
+  let playing = false;
+  function fireworks() {
+    if (playing) return;
+    playing = true;
+    document.documentElement.classList.add('done');
+    const c = $('sky'), g = c.getContext('2d');
+    const rand = (a, b) => a + Math.random() * (b - a);
+    let W, H, rockets = [], sparks = [], next = 0, last = performance.now();
+
+    function size() {
+      const d = Math.min(devicePixelRatio || 1, 2);
+      W = innerWidth; H = innerHeight;
+      c.width = W * d; c.height = H * d;
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.lineCap = 'round';
+    }
+    addEventListener('resize', size);
+    size();
+
+    function launch() {
+      const y = rand(H * .12, H * .5), G = H * .5;
+      rockets.push({ x: rand(W * .1, W * .9), y: H, vx: rand(-20, 20), vy: -Math.sqrt(2 * G * (H - y)), G, hue: rand(0, 360) });
+    }
+
+    function burst(r) {
+      const n = 90, power = Math.min(W, H) * rand(.45, .8), hue2 = r.hue + rand(30, 180);
+      for (let i = 0; i < n; i++) {
+        const a = rand(0, Math.PI * 2), v = power * Math.sqrt(Math.random());
+        const life = rand(1.1, 2.1);
+        sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life, max: life, hue: i % 3 ? r.hue : hue2 });
+      }
+    }
+
+    function line(p, k, colour, w) {
+      g.strokeStyle = colour; g.lineWidth = w;
+      g.beginPath(); g.moveTo(p.x - p.vx * k, p.y - p.vy * k); g.lineTo(p.x, p.y); g.stroke();
+    }
+
+    function frame(now) {
+      const dt = Math.min((now - last) / 1000, .05);
+      last = now;
+      next -= dt;
+      if (next <= 0) { launch(); if (Math.random() < .3) launch(); next = rand(.35, .9); }
+
+      g.clearRect(0, 0, W, H);
+      g.globalCompositeOperation = 'lighter';
+      rockets = rockets.filter(r => {
+        r.vy += r.G * dt; r.x += r.vx * dt; r.y += r.vy * dt;
+        if (r.vy >= -20) { burst(r); return false; }
+        line(r, .05, `hsl(${r.hue} 90% 80%)`, 2.5);
+        return true;
+      });
+      const drag = Math.exp(-1.9 * dt);
+      sparks = sparks.filter(s => {
+        s.life -= dt;
+        if (s.life <= 0) return false;
+        s.vx *= drag; s.vy = s.vy * drag + H * .12 * dt;
+        s.x += s.vx * dt; s.y += s.vy * dt;
+        const t = s.life / s.max;
+        line(s, .09, `hsl(${s.hue} 100% ${55 + 30 * t}% / ${Math.min(1, t * 1.6)})`, 2.2);
+        return true;
+      });
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // Add #fireworks to the address to preview them before zero
+  const preview = () => { if (location.hash === '#fireworks') fireworks(); };
+  addEventListener('hashchange', preview);
+  preview();
+
+  function fallbackCopy(text) {
+    const t = document.createElement('textarea');
+    t.value = text;
+    t.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.append(t);
+    t.select();
+    try { document.execCommand('copy'); } catch {}
+    t.remove();
+  }
+
+  $('copy').addEventListener('click', async () => {
+    const text = shown;
+    try { await navigator.clipboard.writeText(text); }
+    catch { fallbackCopy(text); }
+  });
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) show(); });
+
+  tick();
+}
+</script>
+</body>
+</html>
